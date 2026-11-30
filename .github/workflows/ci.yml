@@ -1,0 +1,56 @@
+name: CI
+
+# The checks the Release workflow runs after a tag, run here on every push to main and every pull request, so a
+# failing check shows before a tag is made. Publishing stays in release.yml, on a tag only.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: npm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - run: node bin/browserground.js --help
+      - name: The packed tarball installs and runs
+        run: |
+          mkdir -p "$RUNNER_TEMP/packed" "$RUNNER_TEMP/smoke"
+          npm pack --pack-destination "$RUNNER_TEMP/packed"
+          cd "$RUNNER_TEMP/smoke" && npm init -y >/dev/null
+          npm install --ignore-scripts "$RUNNER_TEMP"/packed/browserground-*.tgz
+          npx --no-install browserground --help
+
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: npm/ and pypi/ carry the same version
+        run: |
+          N="$(node -p "require('./npm/package.json').version")"
+          P="$(python3 -c "import tomllib;print(tomllib.load(open('pypi/pyproject.toml','rb'))['project']['version'])")"
+          if [ "$N" != "$P" ]; then
+            echo "npm/package.json ${N} != pypi/pyproject.toml ${P}" >&2
+            exit 1
+          fi
+
+  pypi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pypi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -m pip install --upgrade build && python3 -m build
